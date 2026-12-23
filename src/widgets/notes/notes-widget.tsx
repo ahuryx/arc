@@ -1,221 +1,130 @@
-import type { Editor } from '@tiptap/react';
+import { Maximize2, Plus, Trash2 } from 'lucide-react';
 
-import { openUrl } from '@tauri-apps/plugin-opener';
-import Link from '@tiptap/extension-link';
-import Placeholder from '@tiptap/extension-placeholder';
-import { EditorContent, useEditor } from '@tiptap/react';
-import StarterKit from '@tiptap/starter-kit';
-import { Plus, X } from 'lucide-react';
-import { useEffect, useState } from 'react';
-import { Markdown } from 'tiptap-markdown';
-
-import type { NotesData } from '@/core/types';
+import type { Note } from '@/core/notesStore';
 
 import { Button } from '@/components/ui/button';
-import { useAppState } from '@/core/useAppState';
-import { updateNotesData, updateNoteTabBody } from '@/core/workspaceHost';
+import { useUndoBar } from '@/components/undo-bar';
+import { openNotes } from '@/core/actions';
+import {
+  addNote,
+  liveNotes,
+  notesDoc,
+  noteTitle,
+  restoreNote,
+  selectNote,
+  trashNote,
+} from '@/core/notesStore';
+import { useDoc } from '@/hooks/use-stores';
 import { cn } from '@/lib/utils';
+import { NoteBody } from '@/notes/note-body';
+import { useNoteEditor } from '@/notes/use-note-editor';
 
-function withDirtyBody(
-  tabs: NotesData['tabs'],
-  tabId: string | undefined,
-  body: string,
-): NotesData['tabs'] {
-  if (!tabId) return tabs;
-  return tabs.map((tab) =>
-    tab.id === tabId && tab.body !== body ? { ...tab, body } : tab,
+function ActiveNote({ note }: { note: Note }) {
+  const { editor, saveState } = useNoteEditor(note);
+
+  return (
+    <>
+      <div className="flex min-h-0 flex-1 flex-col overflow-y-auto">
+        <NoteBody
+          editor={editor}
+          className="px-4 pt-1 pb-3 text-[13px] leading-relaxed"
+        />
+      </div>
+      {saveState === 'failed' ? (
+        <p role="alert" className="px-4 pb-2 text-[12px] text-down">
+          Not saved. Trying again…
+        </p>
+      ) : null}
+    </>
   );
 }
 
-function editorMarkdown(editor: Editor): string {
-  return (
-    editor.storage as unknown as { markdown: { getMarkdown: () => string } }
-  ).markdown.getMarkdown();
-}
-
-/** First non-empty line of note (markdown markers stripped), else Note N. */
-function tabLabel(body: string, index: number): string {
-  const line = body
-    .split(/\r?\n/)
-    .map((part) => part.trim())
-    .find((part) => part.length > 0);
-  if (!line) return `Note ${index + 1}`;
-  const cleaned = line
-    .replace(/^#{1,6}\s+/, '')
-    .replace(/^[*+\x2d]\s+/, '')
-    .replace(/^\d+\.\s+/, '')
-    .replace(/[*_`~]/g, '')
-    .trim();
-  const label = cleaned || line;
-  return label.length > 18 ? `${label.slice(0, 18)}…` : label;
+function showChip(chip: HTMLElement | null): void {
+  chip?.scrollIntoView({ inline: 'nearest', block: 'nearest' });
 }
 
 export function NotesWidget() {
-  const { data } = useAppState();
-  const { notes } = data;
-  const active =
-    notes.tabs.find((tab) => tab.id === notes.active) ?? notes.tabs[0];
-  const activeId = active.id;
-  const activeBody = active.body;
-  const [value, setValue] = useState(activeBody);
+  const state = useDoc(notesDoc);
+  const notes = liveNotes(state).sort(
+    (a, b) => Number(b.pinned) - Number(a.pinned),
+  );
+  const active = notes.find((note) => note.id === state.active) ?? notes.at(0);
+  const { undoBar, offerUndo } = useUndoBar();
 
-  const editor = useEditor({
-    immediatelyRender: false,
-    extensions: [
-      StarterKit.configure({
-        heading: { levels: [1, 2, 3] },
-      }),
-      Link.configure({
-        openOnClick: false,
-        autolink: true,
-        HTMLAttributes: {
-          class: 'note-link',
-        },
-      }),
-      Placeholder.configure({
-        placeholder: 'Write a note…',
-      }),
-      Markdown.configure({
-        html: false,
-        transformPastedText: true,
-        transformCopiedText: true,
-      }),
-    ],
-    content: activeBody,
-    editorProps: {
-      attributes: {
-        class: 'note-editor outline-none min-h-full',
-        dir: 'auto',
-        spellcheck: 'false',
-      },
-      handleClick(_view, _pos, event) {
-        const target = event.target as HTMLElement | null;
-        const anchor = target?.closest('a');
-        const href = anchor?.getAttribute('href');
-
-        if (href) {
-          event.preventDefault();
-          void openUrl(href);
-          return true;
-        }
-
-        return false;
-      },
-    },
-    onUpdate: ({ editor: next }) => {
-      setValue(editorMarkdown(next));
-    },
-  });
-
-  useEffect(() => {
-    if (!editor || editor.isDestroyed) return;
-    const md = activeBody;
-
-    if (md === editorMarkdown(editor)) {
-      setValue(md);
-      return;
-    }
-
-    editor.commands.setContent(md);
-    setValue(md);
-  }, [activeId, activeBody, editor]);
-
-  useEffect(() => {
-    if (value === activeBody) return;
-    const id = window.setTimeout(() => {
-      void updateNoteTabBody(activeId, value);
-    }, 400);
-    return () => window.clearTimeout(id);
-  }, [activeId, activeBody, value]);
-
-  function selectTab(nextId: string): void {
-    if (nextId === notes.active) return;
-    void updateNotesData({
-      tabs: withDirtyBody(notes.tabs, activeId, value),
-      active: nextId,
-    });
-  }
-
-  function addTab(): void {
-    const id = `tab-${Date.now()}`;
-    void updateNotesData({
-      tabs: [...withDirtyBody(notes.tabs, activeId, value), { id, body: '' }],
-      active: id,
-    });
-  }
-
-  function removeTab(id: string): void {
-    if (notes.tabs.length <= 1) return;
-    const tabs = withDirtyBody(notes.tabs, activeId, value).filter(
-      (tab) => tab.id !== id,
-    );
-    void updateNotesData({
-      tabs,
-      active: notes.active === id ? tabs[0].id : notes.active,
-    });
+  function remove({ id }: Note): void {
+    void trashNote(id);
+    offerUndo({ message: 'Note deleted', undo: () => void restoreNote(id) });
   }
 
   return (
-    <div className="flex h-full flex-col gap-2 px-2.5 pt-2 pb-2.5">
-      <div className="flex items-center gap-1">
-        <div className="thin-scroll flex min-w-0 flex-1 gap-1 overflow-x-auto">
-          {notes.tabs.map((tab, index) => {
-            const label =
-              tab.id === notes.active
-                ? tabLabel(value, index)
-                : tabLabel(tab.body, index);
-            const activeTab = tab.id === notes.active;
-            return (
-              <div
-                key={tab.id}
-                className={cn(
-                  'flex shrink-0 items-center gap-1 rounded-md px-2 py-1 text-[11px] whitespace-nowrap transition-colors',
-                  activeTab
-                    ? 'bg-accent text-accent-foreground'
-                    : 'text-muted-foreground hover:text-foreground',
-                )}
-              >
-                <button
-                  type="button"
-                  className="max-w-30 truncate"
-                  aria-label={`Open ${label}`}
-                  aria-pressed={activeTab}
-                  onClick={() => selectTab(tab.id)}
-                  title={label}
-                >
-                  {label}
-                </button>
-                {notes.tabs.length > 1 ? (
-                  <button
-                    type="button"
-                    className="grid size-3.5 place-items-center rounded-sm text-muted-foreground hover:bg-accent hover:text-foreground"
-                    aria-label={`Close ${label}`}
-                    onClick={() => removeTab(tab.id)}
-                  >
-                    <X className="size-2.5" />
-                  </button>
-                ) : null}
-              </div>
-            );
-          })}
+    <div className="relative flex h-full flex-col">
+      <div className="flex shrink-0 items-center gap-0.5 ps-2.5 pe-1.5 pb-1">
+        <div
+          className="flex min-w-0 flex-1 gap-0.5 overflow-x-auto"
+          style={{ scrollbarWidth: 'none' }}
+          onWheel={(event) => {
+            event.currentTarget.scrollLeft += event.deltaY;
+          }}
+        >
+          {notes.map((note) => (
+            <button
+              key={note.id}
+              ref={note === active ? showChip : undefined}
+              type="button"
+              dir="auto"
+              aria-pressed={note === active}
+              title={noteTitle(note.body)}
+              onClick={() => void selectNote(note.id)}
+              className={cn(
+                'max-w-28 shrink-0 truncate rounded-md px-1.5 py-1 text-[12px] text-muted-foreground hover:text-foreground',
+                note === active && 'bg-accent text-foreground',
+              )}
+            >
+              {noteTitle(note.body)}
+            </button>
+          ))}
         </div>
+        {active ? (
+          <Button
+            variant="ghost"
+            size="icon"
+            title="Delete this note"
+            aria-label="Delete this note"
+            onClick={() => remove(active)}
+          >
+            <Trash2 />
+          </Button>
+        ) : null}
         <Button
-          type="button"
           variant="ghost"
           size="icon"
-          className="size-7 shrink-0"
-          aria-label="Add tab"
-          onClick={addTab}
+          title="New note"
+          aria-label="New note"
+          onClick={addNote}
         >
           <Plus />
         </Button>
+        <Button
+          variant="ghost"
+          size="icon"
+          title="Open the notes window"
+          aria-label="Open the notes window"
+          onClick={() => openNotes(active?.id)}
+        >
+          <Maximize2 />
+        </Button>
       </div>
-      <div className="thin-scroll note-markdown min-h-0 flex-1 overflow-auto rounded-md border border-border bg-muted p-2.5 text-[12.5px] leading-relaxed">
-        <EditorContent
-          editor={editor}
-          onClick={() => editor?.chain().focus().run()}
-        />
-      </div>
+      {active ? (
+        <ActiveNote key={active.id} note={active} />
+      ) : (
+        <div className="flex flex-1 flex-col items-center justify-center gap-3 pb-8">
+          <p className="text-[13px] text-muted-foreground">No notes yet.</p>
+          <Button size="sm" onClick={addNote}>
+            New note
+          </Button>
+        </div>
+      )}
+      {undoBar}
     </div>
   );
 }
