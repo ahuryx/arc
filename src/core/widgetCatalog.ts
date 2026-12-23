@@ -2,7 +2,7 @@ import { clamp } from '@/lib/utils';
 
 import type { ArrangeSide, WidgetData, WidgetId } from './types';
 
-import { WIDGET_HEADER_HEIGHT } from './constants';
+import { IS_LINUX, WIDGET_HEADER_HEIGHT } from './constants';
 
 /** Widget metadata only, no React (controller-safe). */
 export interface WidgetMeta {
@@ -32,6 +32,9 @@ const MAX_PRICE_ROWS = 8;
 const CITY_ROW = 52;
 const MAX_CITY_ROWS = 7;
 
+/** GTK does not make a window of fixed size any lower than this. */
+const MIN_HEIGHT = IS_LINUX ? 200 : 0;
+
 /** Window height that fits the content without scrolling. */
 export function widgetHeight(id: WidgetId, data: WidgetData): number {
   const content: Record<WidgetId, number> = {
@@ -48,7 +51,7 @@ export function widgetHeight(id: WidgetId, data: WidgetData): number {
     pomodoro: 264,
     system: 136,
   };
-  return content[id] + WIDGET_HEADER_HEIGHT;
+  return Math.max(content[id] + WIDGET_HEADER_HEIGHT, MIN_HEIGHT);
 }
 
 export function widgetLabel(id: WidgetId): string {
