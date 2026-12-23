@@ -1,0 +1,16 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "widgets",
+  "description": "Widgets only read and change saved data",
+  "windows": [
+    "widget-*"
+  ],
+  "permissions": [
+    "core:event:default",
+    "core:window:allow-start-dragging",
+    "opener:default",
+    "allow-doc-read",
+    "allow-doc-patch",
+    "allow-system-stats"
+  ]
+}

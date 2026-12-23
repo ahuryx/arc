@@ -1,0 +1,20 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "settings",
+  "description": "The settings window, which also installs updates",
+  "windows": [
+    "settings"
+  ],
+  "permissions": [
+    "core:event:default",
+    "core:app:allow-version",
+    "core:window:allow-start-dragging",
+    "core:window:allow-close",
+    "core:window:allow-destroy",
+    "opener:default",
+    "updater:default",
+    "process:allow-restart",
+    "allow-doc-read",
+    "allow-doc-patch"
+  ]
+}

@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-doc-read"
+description = "Enables the doc_read command without any pre-configured scope."
+commands.allow = ["doc_read"]
+
+[[permission]]
+identifier = "deny-doc-read"
+description = "Denies the doc_read command without any pre-configured scope."
+commands.deny = ["doc_read"]

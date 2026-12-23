@@ -1,0 +1,28 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "controller",
+  "description": "The hidden window that owns the tray and all other windows",
+  "windows": [
+    "controller"
+  ],
+  "permissions": [
+    "core:default",
+    "core:app:allow-default-window-icon",
+    "core:webview:allow-create-webview-window",
+    "core:window:allow-show",
+    "core:window:allow-destroy",
+    "core:window:allow-set-size",
+    "core:window:allow-set-position",
+    "core:window:allow-set-always-on-top",
+    "core:window:allow-set-focus",
+    "core:window:allow-unminimize",
+    "core:window:allow-set-effects",
+    "core:window:allow-set-theme",
+    "autostart:allow-enable",
+    "autostart:allow-disable",
+    "notification:default",
+    "process:allow-exit",
+    "allow-doc-read",
+    "allow-doc-patch"
+  ]
+}

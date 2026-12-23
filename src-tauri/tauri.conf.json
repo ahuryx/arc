@@ -13,7 +13,7 @@
     "windows": [
       {
         "label": "controller",
-        "title": "arc",
+        "title": "Arc",
         "url": "index.html?role=controller",
         "visible": false,
         "width": 1,
@@ -23,13 +23,33 @@
       }
     ],
     "security": {
-      "csp": null
-    }
+      "csp": {
+        "default-src": "'self'",
+        "connect-src": "'self' ipc: http://ipc.localhost https://data-api.binance.vision https://api.coingecko.com https://cdn.jsdelivr.net https://*.currency-api.pages.dev https://api.gold-api.com https://apiv2.nobitex.ir https://raw.githubusercontent.com https://api.open-meteo.com https://geocoding-api.open-meteo.com",
+        "img-src": "'self' data: https://crypto-icons.ledger.com",
+        "style-src": "'self' 'unsafe-inline'",
+        "font-src": "'self' data:",
+        "object-src": "'none'",
+        "base-uri": "'none'",
+        "form-action": "'none'"
+      },
+      "dangerousDisableAssetCspModification": [
+        "style-src"
+      ]
+    },
+    "macOSPrivateApi": true
   },
   "bundle": {
     "active": true,
     "createUpdaterArtifacts": true,
-    "targets": ["app", "dmg", "nsis", "appimage", "deb", "rpm"],
+    "targets": [
+      "app",
+      "dmg",
+      "nsis",
+      "appimage",
+      "deb",
+      "rpm"
+    ],
     "icon": [
       "icons/32x32.png",
       "icons/128x128.png",
@@ -44,7 +64,9 @@
       "endpoints": [
         "https://github.com/ahuryx/arc/releases/download/updater/latest.json"
       ],
-      "windows": { "installMode": "passive" }
+      "windows": {
+        "installMode": "passive"
+      }
     }
   }
 }
