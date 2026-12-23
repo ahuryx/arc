@@ -1,200 +1,102 @@
-import type { UnlistenFn } from '@tauri-apps/api/event';
-
 import { defaultWindowIcon } from '@tauri-apps/api/app';
-import { listen } from '@tauri-apps/api/event';
 import { Menu } from '@tauri-apps/api/menu';
 import { TrayIcon } from '@tauri-apps/api/tray';
 
-import { watchSystemTheme } from './theme';
-import { APP_STATE_CHANGED_EVENT } from './types';
+import { addNote } from './notesStore';
+import { patchWidget, patchWorkspace, settingsDoc } from './settingsStore';
 import { WIDGET_CATALOG } from './widgetCatalog';
 import {
-  getWorkspaceSnapshot,
-  openSettings,
-  quitApp,
-  runAutoArrange,
-  setAutostart,
-  setKeepOnTopSetting,
-  setLocked,
-  syncSystemThemeWindowAppearance,
-  syncWindowFlags,
-  toggleWidgetVisibility,
-} from './workspaceHost';
+  openNotesWindow,
+  openSettingsWindow,
+  syncWindows,
+} from './widgetManager';
 
 const TRAY_ID = 'arc-tray';
 
-let trayInstance: TrayIcon | null = null;
-let trayMenu: Menu | null = null;
-let unlistenState: UnlistenFn | null = null;
-let unwatchSystem: (() => void) | null = null;
-let initPromise: Promise<void> | null = null;
-
-function trayAction(action: () => Promise<void>): () => void {
-  return () => {
-    void action().catch((error: unknown) => {
-      console.error('[tray] action failed', error);
-    });
-  };
-}
-
-async function buildTrayMenu(): Promise<Menu> {
-  const workspace = getWorkspaceSnapshot();
-
-  const widgetItems = WIDGET_CATALOG.map((widget) => ({
-    id: `widget-${widget.id}`,
-    text: widget.title,
-    checked: workspace.widgets[widget.id].visible,
-    action: trayAction(async () => {
-      await toggleWidgetVisibility(widget.id);
-      await refreshTrayMenu();
-    }),
-  }));
+function buildMenu(quit: () => void): Promise<Menu> {
+  const { workspace } = settingsDoc.get();
 
   return Menu.new({
     items: [
       {
-        id: 'settings',
-        text: 'Settings…',
-        action: trayAction(async () => {
-          await openSettings();
-        }),
+        text: 'Widgets',
+        items: WIDGET_CATALOG.map(({ id, title }) => ({
+          text: title,
+          checked: workspace.widgets[id].visible,
+          action: () =>
+            void patchWidget(id, {
+              visible: !settingsDoc.get().workspace.widgets[id].visible,
+            }),
+        })),
       },
-      { item: 'Separator' },
-      ...widgetItems,
+      { text: 'Notes', action: () => void openNotesWindow() },
+      { text: 'New note', action: () => void openNotesWindow(addNote()) },
       { item: 'Separator' },
       {
-        id: 'lock',
         text: 'Lock widgets',
         checked: workspace.locked,
-        action: trayAction(async () => {
-          await setLocked(!getWorkspaceSnapshot().locked);
-          await refreshTrayMenu();
-        }),
+        action: () => void patchWorkspace({ locked: !workspace.locked }),
       },
       {
-        id: 'keep-on-top',
         text: 'Keep on top',
         checked: workspace.keepOnTop,
-        action: trayAction(async () => {
-          await setKeepOnTopSetting(!getWorkspaceSnapshot().keepOnTop);
-          await refreshTrayMenu();
-        }),
+        action: () => void patchWorkspace({ keepOnTop: !workspace.keepOnTop }),
       },
       {
-        id: 'arrange-now',
         text: 'Arrange now',
-        action: trayAction(async () => {
-          await runAutoArrange();
-        }),
-      },
-      {
-        id: 'start-with-os',
-        text: 'Launch at startup',
-        checked: workspace.startWithWindows,
-        action: trayAction(async () => {
-          await setAutostart(!getWorkspaceSnapshot().startWithWindows);
-          await refreshTrayMenu();
-        }),
+        action: () => void syncWindows({ arrange: true }),
       },
       { item: 'Separator' },
-      {
-        id: 'quit',
-        text: 'Quit',
-        action: trayAction(async () => {
-          await quitApp();
-        }),
-      },
+      { text: 'Settings…', action: () => void openSettingsWindow() },
+      { text: 'Quit Arc', action: quit },
     ],
   });
 }
 
-async function refreshTrayMenu(): Promise<void> {
-  if (!trayInstance) {
-    return;
+/** Shows the tray icon and keeps the check marks in its menu up to date. */
+export async function initTray(quit: () => void): Promise<void> {
+  // A reload in development leaves the old icon behind.
+  await TrayIcon.removeById(TRAY_ID).catch(() => null);
+
+  let menu = await buildMenu(quit);
+  let shown = '';
+  const tray = await TrayIcon.new({
+    id: TRAY_ID,
+    menu,
+    showMenuOnLeftClick: false,
+    tooltip: 'Arc',
+    icon: (await defaultWindowIcon()) ?? undefined,
+    action: (event) => {
+      if (
+        event.type === 'Click' &&
+        event.button === 'Left' &&
+        event.buttonState === 'Up'
+      ) {
+        void openSettingsWindow();
+      }
+    },
+  });
+
+  async function refresh(): Promise<void> {
+    const { workspace } = settingsDoc.get();
+    const checks = JSON.stringify([
+      workspace.locked,
+      workspace.keepOnTop,
+      WIDGET_CATALOG.map(({ id }) => workspace.widgets[id].visible),
+    ]);
+    if (checks === shown) return;
+    shown = checks;
+
+    const old = menu;
+    menu = await buildMenu(quit);
+    await tray.setMenu(menu);
+    await old.close();
   }
 
-  trayMenu = await buildTrayMenu();
-  await trayInstance.setMenu(trayMenu);
-}
-
-async function onStateChanged(): Promise<void> {
-  await refreshTrayMenu();
-  await syncWindowFlags();
-  await syncSystemThemeWindowAppearance();
-}
-
-const STATE_SYNC_MS = 150;
-let stateSyncTimer: number | undefined;
-
-function scheduleStateSync(): void {
-  if (stateSyncTimer != null) window.clearTimeout(stateSyncTimer);
-  stateSyncTimer = window.setTimeout(() => {
-    stateSyncTimer = undefined;
-    void onStateChanged();
-  }, STATE_SYNC_MS);
-}
-
-export function initTray(): Promise<void> {
-  if (trayInstance) {
-    return Promise.resolve();
-  }
-  if (initPromise) {
-    return initPromise;
-  }
-
-  initPromise = (async () => {
-    // Kill orphans from HMR / prior boots (same id can stack on Windows).
-    try {
-      await TrayIcon.removeById(TRAY_ID);
-    } catch {
-      /* none */
-    }
-
-    trayMenu = await buildTrayMenu();
-
-    let icon;
-
-    try {
-      icon = await defaultWindowIcon();
-    } catch (error) {
-      console.error('[tray] defaultWindowIcon failed', error);
-    }
-
-    if (!icon) {
-      throw new Error(
-        'Tray icon unavailable: defaultWindowIcon returned null. Check core:app:allow-default-window-icon and bundle icons.',
-      );
-    }
-
-    trayInstance = await TrayIcon.new({
-      id: TRAY_ID,
-      menu: trayMenu,
-      showMenuOnLeftClick: false,
-      tooltip: 'Widget App',
-      icon,
+  let queue = refresh();
+  settingsDoc.subscribe(() => {
+    queue = queue.then(refresh).catch((error: unknown) => {
+      console.error('[tray] refresh failed', error);
     });
-
-    if (unlistenState) {
-      unlistenState();
-      unlistenState = null;
-    }
-
-    await listen(APP_STATE_CHANGED_EVENT, () => {
-      scheduleStateSync();
-    }).then((nextUnlisten) => {
-      unlistenState = nextUnlisten;
-    });
-
-    unwatchSystem?.();
-    unwatchSystem = watchSystemTheme(() => {
-      void syncSystemThemeWindowAppearance();
-    });
-  })();
-
-  const initialization = initPromise;
-  return initialization.finally(() => {
-    if (initPromise === initialization) {
-      initPromise = null;
-    }
   });
 }

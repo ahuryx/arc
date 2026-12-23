@@ -1,471 +1,233 @@
-import { emit, listen } from '@tauri-apps/api/event';
-import { LazyStore } from '@tauri-apps/plugin-store';
-
-import { defaultCryptoData } from '@/feeds/crypto/defaults';
+import { normalizePriceRows } from '@/feeds/prices/assets';
 import { isTimeZone } from '@/lib/dates';
+import { clamp, isRecord } from '@/lib/utils';
 
 import type {
+  Accent,
   AppState,
-  CryptoData,
-  CryptoRow,
-  NotesData,
+  City,
+  Place,
+  PomodoroRun,
+  PriceRow,
+  Surface,
   WidgetData,
   WidgetId,
   WidgetState,
   WorkspaceSettings,
 } from './types';
 
-import { ARRANGE_GAP, ARRANGE_MARGIN, STORE_PATH } from './constants';
-import { APP_STATE_CHANGED_EVENT } from './types';
+import { IS_LINUX } from './constants';
+import { createDoc } from './docs';
 import { WIDGET_CATALOG } from './widgetCatalog';
 
-function createDefaultWidgets(): WorkspaceSettings['widgets'] {
-  return Object.fromEntries(
-    WIDGET_CATALOG.map((widget, index) => [
-      widget.id,
-      {
-        visible: true,
-        x: 100,
-        y: 100 + index * (widget.height + 12),
-        side: widget.defaultSide,
-      },
-    ]),
-  ) as WorkspaceSettings['widgets'];
-}
+export const THEMES = ['system', 'light', 'dark'] as const;
+export const SURFACES: readonly Surface[] = ['solid', 'translucent', 'glass'];
+export const ACCENTS: readonly Accent[] = [
+  'gold',
+  'mono',
+  'blue',
+  'green',
+  'rose',
+];
 
-function defaultNotes(): NotesData {
-  const id = 'tab-1';
-  return { tabs: [{ id, body: '' }], active: id };
-}
-
-function defaultCrypto(): CryptoData {
-  return defaultCryptoData();
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return value != null && typeof value === 'object';
-}
-
-function isNonEmptyString(value: unknown): value is string {
-  return typeof value === 'string' && value.length > 0;
-}
-
-function isCryptoRow(value: unknown): value is CryptoRow {
-  if (!isRecord(value)) return false;
-
-  return (
-    typeof value.id === 'string' &&
-    typeof value.symbol === 'string' &&
-    (value.quote === 'usd' || value.quote === 'toman')
-  );
-}
-
-function migrateCrypto(raw: unknown): CryptoData {
-  const defaults = defaultCrypto();
-
-  if (!isRecord(raw)) {
-    return defaults;
-  }
-
-  const rows: CryptoRow[] = Array.isArray(raw.rows)
-    ? raw.rows.filter(isCryptoRow).map((row) => ({
-        id: row.id,
-        symbol: row.symbol.toUpperCase(),
-        quote: row.quote,
-      }))
-    : defaults.rows;
-
-  return {
-    rows: rows.length > 0 ? rows : defaults.rows,
-  };
-}
-
-export const DEFAULT_WORKSPACE: WorkspaceSettings = {
-  widgets: createDefaultWidgets(),
-  locked: true,
-  keepOnTop: false,
-  arrangeSide: 'left',
-  autoArrange: true,
-  edgeGap: ARRANGE_MARGIN,
-  widgetGap: ARRANGE_GAP,
-  startWithWindows: true,
-  initialized: false,
-  theme: 'system',
+const DEFAULT_PLACE: Place = {
+  name: 'New York',
+  latitude: 40.71427,
+  longitude: -74.00597,
 };
 
-export const DEFAULT_WIDGET_DATA: WidgetData = {
-  notes: defaultNotes(),
-  weather: { city: 'New York' },
-  calendar: { mode: 'gregorian' },
-  clock: { timeFormat: '12', timeZone: null },
-  pomodoro: { work: 25, short: 5, long: 15 },
-  crypto: defaultCrypto(),
-};
+const DEFAULT_CITIES: City[] = [
+  { name: 'Tehran', timeZone: 'Asia/Tehran' },
+  { name: 'Dubai', timeZone: 'Asia/Dubai' },
+  { name: 'London', timeZone: 'Europe/London' },
+  { name: 'New York', timeZone: 'America/New_York' },
+];
 
-export const DEFAULT_STATE: AppState = {
-  workspace: DEFAULT_WORKSPACE,
-  data: DEFAULT_WIDGET_DATA,
-};
-
-const store = new LazyStore(STORE_PATH, {
-  defaults: { app: DEFAULT_STATE },
-});
-
-let cached: AppState = structuredClone(DEFAULT_STATE);
-let remoteSyncStarted = false;
-
-/** Keep this webview's cache aligned with writes from other windows. */
-function startRemoteCacheSync(): void {
-  if (remoteSyncStarted) return;
-  remoteSyncStarted = true;
-  void listen<AppState>(APP_STATE_CHANGED_EVENT, (event) => {
-    cached = migrateStored(event.payload);
-  }).catch(() => {
-    /* no event bus outside Tauri */
-  });
+function record(value: unknown): Record<string, unknown> {
+  return isRecord(value) ? value : {};
 }
 
-function mergeWidgets(stored: unknown): WorkspaceSettings['widgets'] {
-  const widgets = createDefaultWidgets();
-  const storedWidgets = isRecord(stored) ? stored : {};
-
-  for (const meta of WIDGET_CATALOG) {
-    const previous = storedWidgets[meta.id];
-
-    if (isRecord(previous)) {
-      const fallback = widgets[meta.id];
-      widgets[meta.id] = {
-        visible:
-          typeof previous.visible === 'boolean'
-            ? previous.visible
-            : fallback.visible,
-        x: typeof previous.x === 'number' ? previous.x : fallback.x,
-        y: typeof previous.y === 'number' ? previous.y : fallback.y,
-        side:
-          previous.side === 'right' || previous.side === 'left'
-            ? previous.side
-            : fallback.side,
-      };
-    }
-  }
-
-  return widgets;
+function oneOf<T extends string>(
+  value: unknown,
+  options: readonly T[],
+  fallback: T,
+): T {
+  return options.find((option) => option === value) ?? fallback;
 }
 
-function migrateNotes(raw: unknown): NotesData {
-  if (typeof raw === 'string') {
-    const notes = defaultNotes();
-    notes.tabs[0].body = raw;
-    return notes;
-  }
-  if (isRecord(raw)) {
-    const { tabs } = raw;
-
-    if (Array.isArray(tabs) && tabs.length > 0) {
-      const validTabs = tabs.filter(isRecord);
-      if (validTabs.length === 0) return defaultNotes();
-
-      return {
-        tabs: validTabs.map((tab, index) => ({
-          id: isNonEmptyString(tab.id) ? tab.id : `tab-${index + 1}`,
-          body: typeof tab.body === 'string' ? tab.body : '',
-        })),
-        active: isNonEmptyString(raw.active)
-          ? raw.active
-          : isNonEmptyString(validTabs[0].id)
-            ? validTabs[0].id
-            : 'tab-1',
-      };
-    }
-  }
-
-  return defaultNotes();
-}
-
-function createFreshDefaults(): AppState {
-  return {
-    workspace: {
-      ...DEFAULT_WORKSPACE,
-      widgets: createDefaultWidgets(),
-    },
-    data: {
-      ...DEFAULT_WIDGET_DATA,
-      notes: defaultNotes(),
-      weather: { ...DEFAULT_WIDGET_DATA.weather },
-      calendar: { ...DEFAULT_WIDGET_DATA.calendar },
-      clock: { ...DEFAULT_WIDGET_DATA.clock },
-      pomodoro: { ...DEFAULT_WIDGET_DATA.pomodoro },
-      crypto: defaultCrypto(),
-    },
-  };
-}
-
-function booleanOr(value: unknown, fallback: boolean): boolean {
+function bool(value: unknown, fallback: boolean): boolean {
   return typeof value === 'boolean' ? value : fallback;
 }
 
-function numberOr(value: unknown, fallback: number): number {
-  const numeric = Number(value);
-  return Number.isFinite(numeric) && numeric !== 0 ? numeric : fallback;
+function num<T>(value: unknown, fallback: T): number | T {
+  return typeof value === 'number' && Number.isFinite(value) ? value : fallback;
 }
 
-function migrateWorkspace(
-  raw: Record<string, unknown>,
-  defaults: WorkspaceSettings,
-): WorkspaceSettings {
-  const theme =
-    raw.theme === 'light' || raw.theme === 'dark' || raw.theme === 'system'
-      ? raw.theme
-      : defaults.theme;
-  const arrangeSide = raw.arrangeSide === 'right' ? 'right' : 'left';
+function between(
+  value: unknown,
+  [min, max]: [number, number],
+  fallback: number,
+): number {
+  return clamp(num(value, fallback), min, max);
+}
 
+function widgetStates(raw: unknown): Record<WidgetId, WidgetState> {
+  const stored = record(raw);
+  // Files from before a widget existed: leave the new one off, the user
+  // already has a layout. Positions alone are not one.
+  const firstRun = !Object.values(stored).some(
+    (widget) => typeof record(widget).visible === 'boolean',
+  );
+
+  return Object.fromEntries(
+    WIDGET_CATALOG.map((meta) => {
+      // Prices takes over from Crypto until each of its values is saved.
+      const old = record(meta.id === 'prices' ? stored.crypto : null);
+      const saved = { ...old, ...record(stored[meta.id]) };
+      const state: WidgetState = {
+        visible: bool(saved.visible, firstRun && meta.visible),
+        x: num(saved.x, 100),
+        y: num(saved.y, 100),
+        side: oneOf(saved.side, ['left', 'right'], meta.side),
+      };
+      return [meta.id, state];
+    }),
+  ) as Record<WidgetId, WidgetState>;
+}
+
+function normalizeWorkspace(raw: Record<string, unknown>): WorkspaceSettings {
   return {
-    widgets: mergeWidgets(raw.widgets),
-    locked: booleanOr(raw.locked, defaults.locked),
-    keepOnTop: booleanOr(raw.keepOnTop, defaults.keepOnTop),
-    arrangeSide,
-    autoArrange: booleanOr(raw.autoArrange, defaults.autoArrange),
-    edgeGap: typeof raw.edgeGap === 'number' ? raw.edgeGap : defaults.edgeGap,
-    widgetGap:
-      typeof raw.widgetGap === 'number' ? raw.widgetGap : defaults.widgetGap,
-    startWithWindows: booleanOr(
-      raw.startWithWindows,
-      defaults.startWithWindows,
-    ),
-    initialized: booleanOr(raw.initialized, defaults.initialized),
-    hostRecoveryV1: booleanOr(
-      raw.hostRecoveryV1,
-      defaults.hostRecoveryV1 ?? false,
-    ),
-    sideLayoutV1: booleanOr(raw.sideLayoutV1, defaults.sideLayoutV1 ?? false),
-    theme,
+    widgets: widgetStates(raw.widgets),
+    locked: bool(raw.locked, true),
+    keepOnTop: bool(raw.keepOnTop, false),
+    autoArrange: bool(raw.autoArrange, true),
+    edgeGap: between(raw.edgeGap, [0, 80], 12),
+    widgetGap: between(raw.widgetGap, [0, 48], 12),
+    startWithWindows: bool(raw.startWithWindows, true),
+    initialized: bool(raw.initialized, false),
+    theme: oneOf(raw.theme, THEMES, 'dark'),
+    // Linux desktops give widgets no blur, and some no transparency.
+    surface: oneOf(raw.surface, SURFACES, IS_LINUX ? 'solid' : 'translucent'),
+    accent: oneOf(raw.accent, ACCENTS, 'gold'),
   };
 }
 
-function migrateWidgetData(
-  raw: Record<string, unknown>,
-  defaults: WidgetData,
-): WidgetData {
-  const weather = isRecord(raw.weather) ? raw.weather : {};
-  const calendar = isRecord(raw.calendar) ? raw.calendar : {};
-  const clock = isRecord(raw.clock) ? raw.clock : {};
-  const pomodoro = isRecord(raw.pomodoro) ? raw.pomodoro : {};
+function normalizePlace(weather: Record<string, unknown>): Place {
+  const place = record(weather.place);
 
-  return {
-    notes: migrateNotes(raw.notes),
-    weather: {
-      city:
-        typeof weather.city === 'string' ? weather.city : defaults.weather.city,
-    },
-    calendar: {
-      mode: calendar.mode === 'jalali' ? 'jalali' : 'gregorian',
-    },
-    clock: {
-      timeFormat:
-        clock.timeFormat === '12' || clock.timeFormat === '24'
-          ? clock.timeFormat
-          : defaults.clock.timeFormat,
-      timeZone: isTimeZone(clock.timeZone) ? clock.timeZone : null,
-    },
-    pomodoro: {
-      work: numberOr(pomodoro.work, defaults.pomodoro.work),
-      short: numberOr(pomodoro.short, defaults.pomodoro.short),
-      long: numberOr(pomodoro.long, defaults.pomodoro.long),
-    },
-    crypto: migrateCrypto(raw.crypto),
-  };
-}
-
-function migrateLegacy(
-  raw: Record<string, unknown>,
-  defaults: AppState,
-): AppState {
-  return {
-    workspace: {
-      ...defaults.workspace,
-      locked: raw.locked === true,
-      keepOnTop: raw.keepOnTop !== false,
-      arrangeSide: raw.arrangeSide === 'right' ? 'right' : 'left',
-      startWithWindows: raw.startWithWindows !== false,
-      initialized: raw.initialized === true,
-      hostRecoveryV1: raw.hostRecoveryV1 === true,
-      widgets: mergeWidgets(raw.widgets),
-    },
-    data: {
-      ...defaults.data,
-      notes: migrateNotes(raw.notes),
-      weather: {
-        city:
-          typeof raw.weatherCity === 'string'
-            ? raw.weatherCity
-            : defaults.data.weather.city,
-      },
-    },
-  };
-}
-
-/** Accepts new AppState or legacy flat shape. */
-function migrateStored(raw: unknown): AppState {
-  const defaults = createFreshDefaults();
-
-  if (!isRecord(raw)) {
-    return defaults;
-  }
-
-  if (isRecord(raw.workspace) && isRecord(raw.data)) {
+  if (typeof place.name === 'string' && place.name) {
     return {
-      workspace: migrateWorkspace(raw.workspace, defaults.workspace),
-      data: migrateWidgetData(raw.data, defaults.data),
+      name: place.name,
+      latitude: num(place.latitude, null),
+      longitude: num(place.longitude, null),
     };
   }
 
-  return migrateLegacy(raw, defaults);
+  // Until 0.2 only the city name was saved.
+  return typeof weather.city === 'string' && weather.city
+    ? { name: weather.city, latitude: null, longitude: null }
+    : DEFAULT_PLACE;
 }
 
-async function persist(): Promise<void> {
-  const snapshot = getState();
-
-  // The cache is already updated. Notify this webview before disk and IPC work
-  // so controlled settings reflect a click immediately.
-  window.dispatchEvent(
-    new CustomEvent(APP_STATE_CHANGED_EVENT, { detail: snapshot }),
-  );
-
-  try {
-    await store.set('app', snapshot);
-  } catch (error) {
-    console.error('[store] persist failed', error);
-  }
-
-  try {
-    await emit(APP_STATE_CHANGED_EVENT, snapshot);
-  } catch {
-    // No Tauri event bus in plain Vite.
-  }
+function normalizeCities(raw: unknown): City[] {
+  if (!Array.isArray(raw)) return DEFAULT_CITIES;
+  return raw
+    .filter(isRecord)
+    .flatMap(({ name, timeZone }) =>
+      typeof name === 'string' && isTimeZone(timeZone)
+        ? [{ name, timeZone }]
+        : [],
+    );
 }
 
-export async function loadSettings(): Promise<AppState> {
-  await store.init();
-  const stored = await store.get<unknown>('app');
-  cached = migrateStored(stored);
-  startRemoteCacheSync();
-  return getState();
+function normalizeRun(raw: unknown): PomodoroRun {
+  const run = record(raw);
+  return {
+    phase: oneOf(run.phase, ['work', 'short', 'long'], 'work'),
+    completed: num(run.completed, 0),
+    endsAt: num(run.endsAt, null),
+    remaining: num(run.remaining, null),
+  };
 }
 
-export function getState(): AppState {
-  return structuredClone(cached);
-}
+function normalizeData(raw: Record<string, unknown>): WidgetData {
+  const weather = record(raw.weather);
+  const calendar = record(raw.calendar);
+  const clock = record(raw.clock);
+  const pomodoro = record(raw.pomodoro);
 
-export function getWorkspace(): WorkspaceSettings {
-  return structuredClone(cached.workspace);
-}
-
-export function getWidgetData(): WidgetData {
-  return structuredClone(cached.data);
-}
-
-export async function saveState(state: AppState): Promise<void> {
-  cached = migrateStored(state);
-  await persist();
-}
-
-/** Wipe prefs — next host boot path treats as first run when initialized is false. */
-export async function resetSettingsToDefaults(): Promise<AppState> {
-  cached = migrateStored({
-    workspace: {
-      ...DEFAULT_WORKSPACE,
-      widgets: createDefaultWidgets(),
-      initialized: false,
+  return {
+    weather: {
+      place: normalizePlace(weather),
+      units: oneOf(weather.units, ['c', 'f'], 'c'),
     },
-    data: {
-      ...DEFAULT_WIDGET_DATA,
-      notes: defaultNotes(),
-      weather: { ...DEFAULT_WIDGET_DATA.weather },
-      calendar: { ...DEFAULT_WIDGET_DATA.calendar },
-      clock: { ...DEFAULT_WIDGET_DATA.clock },
-      pomodoro: { ...DEFAULT_WIDGET_DATA.pomodoro },
-      crypto: defaultCrypto(),
+    calendar: {
+      mode: oneOf(calendar.mode, ['gregorian', 'jalali', 'hijri'], 'gregorian'),
     },
-  });
-  await persist();
-  return getState();
-}
-
-export async function updateWorkspace(
-  patch: Partial<WorkspaceSettings>,
-): Promise<AppState> {
-  cached = migrateStored({
-    workspace: { ...cached.workspace, ...patch },
-    data: cached.data,
-  });
-  await persist();
-  return getState();
-}
-
-export async function updateWidgetData(
-  patch: Partial<WidgetData>,
-): Promise<AppState> {
-  cached = migrateStored({
-    workspace: cached.workspace,
-    data: {
-      ...cached.data,
-      ...patch,
-      notes: patch.notes ? migrateNotes(patch.notes) : cached.data.notes,
-      weather: patch.weather
-        ? { ...cached.data.weather, ...patch.weather }
-        : cached.data.weather,
-      calendar: patch.calendar
-        ? { ...cached.data.calendar, ...patch.calendar }
-        : cached.data.calendar,
-      clock: patch.clock
-        ? { ...cached.data.clock, ...patch.clock }
-        : cached.data.clock,
-      pomodoro: patch.pomodoro
-        ? { ...cached.data.pomodoro, ...patch.pomodoro }
-        : cached.data.pomodoro,
-      crypto: patch.crypto
-        ? migrateCrypto({
-            ...cached.data.crypto,
-            ...patch.crypto,
-            rows: patch.crypto.rows,
-          })
-        : cached.data.crypto,
+    clock: {
+      timeFormat: oneOf(clock.timeFormat, ['12', '24'], '12'),
+      timeZone: isTimeZone(clock.timeZone) ? clock.timeZone : null,
     },
-  });
-  await persist();
-  return getState();
-}
-
-export async function updateWidgetState(
-  id: WidgetId,
-  patch: Partial<WidgetState>,
-): Promise<AppState> {
-  return updateWorkspace({
-    widgets: {
-      ...cached.workspace.widgets,
-      [id]: { ...cached.workspace.widgets[id], ...patch },
+    worldClock: { cities: normalizeCities(record(raw.worldClock).cities) },
+    pomodoro: {
+      work: between(pomodoro.work, [1, 120], 25),
+      short: between(pomodoro.short, [1, 60], 5),
+      long: between(pomodoro.long, [1, 60], 15),
+      run: normalizeRun(pomodoro.run),
     },
-  });
-}
-
-/** In-memory only — for drag. No disk write, no cross-window emit. */
-export function patchWidgetStateLocal(
-  id: WidgetId,
-  patch: Partial<WidgetState>,
-): void {
-  cached = {
-    ...cached,
-    workspace: {
-      ...cached.workspace,
-      widgets: {
-        ...cached.workspace.widgets,
-        [id]: { ...cached.workspace.widgets[id], ...patch },
-      },
+    prices: {
+      rows: normalizePriceRows(
+        record(raw.prices).rows,
+        record(raw.crypto).rows,
+      ),
     },
   };
 }
 
-/** Persist + emit current cache (after drag debounce). */
-export async function persistCachedState(): Promise<void> {
-  await persist();
+/** Accepts anything the file may hold, from any earlier version. */
+export function normalizeSettings(file: unknown): AppState {
+  const app = record(record(file).app);
+  return {
+    workspace: normalizeWorkspace(record(app.workspace)),
+    data: normalizeData(record(app.data)),
+  };
+}
+
+export const settingsDoc = createDoc('settings', normalizeSettings);
+
+export function patchWorkspace(
+  workspace: Partial<Omit<WorkspaceSettings, 'widgets'>> & {
+    widgets?: Partial<Record<WidgetId, Partial<WidgetState>>>;
+  },
+): Promise<void> {
+  return settingsDoc.patch({ app: { workspace } });
+}
+
+export function patchWidget(
+  id: WidgetId,
+  state: Partial<WidgetState>,
+): Promise<void> {
+  return patchWorkspace({ widgets: { [id]: state } });
+}
+
+export function patchData(data: {
+  [Key in keyof WidgetData]?: Partial<WidgetData[Key]>;
+}): Promise<void> {
+  return settingsDoc.patch({ app: { data } });
+}
+
+export function setPriceRows(rows: PriceRow[]): Promise<void> {
+  return patchData({ prices: { rows } });
+}
+
+/** First-run settings. Notes and tasks live in their own files and stay. */
+export function resetSettings(): Promise<void> {
+  const { startWithWindows } = settingsDoc.get().workspace;
+  const { workspace, data } = normalizeSettings(null);
+  return settingsDoc.patch({
+    app: {
+      workspace: { ...workspace, startWithWindows, initialized: true },
+      data,
+    },
+  });
 }

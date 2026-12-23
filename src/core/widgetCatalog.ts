@@ -1,70 +1,56 @@
-import type { ArrangeSide, WidgetId } from './types';
+import { clamp } from '@/lib/utils';
 
-/** Widget metadata only — no React (controller-safe). */
+import type { ArrangeSide, WidgetData, WidgetId } from './types';
+
+import { WIDGET_HEADER_HEIGHT } from './constants';
+
+/** Widget metadata only, no React (controller-safe). */
 export interface WidgetMeta {
   id: WidgetId;
-  label: string;
   title: string;
-  /** Content area height; widget header added in widgetManager. */
-  height: number;
-  /** Default arrange column. */
-  defaultSide: ArrangeSide;
+  /** Default column. */
+  side: ArrangeSide;
+  /** Shown on first run. */
+  visible: boolean;
 }
 
-/**
- * Fitted content heights (no scroll).
- * Clock ≈ time52 + date + pad → 128 (jalali +~20 fits)
- * Calendar ≈ pad16+nav28+gaps16+weekdays20+6×28+10 ≈ 258 → 260
- */
+/** Also the stacking order inside a column. */
 export const WIDGET_CATALOG: WidgetMeta[] = [
-  {
-    id: 'clock',
-    label: 'widget-clock',
-    title: 'Clock',
-    height: 128,
-    defaultSide: 'left',
-  },
-  {
-    id: 'calendar',
-    label: 'widget-calendar',
-    title: 'Calendar',
-    height: 260,
-    defaultSide: 'left',
-  },
-  {
-    id: 'crypto',
-    label: 'widget-crypto',
-    title: 'Crypto',
-    height: 460,
-    defaultSide: 'left',
-  },
-  {
-    id: 'weather',
-    label: 'widget-weather',
-    title: 'Weather',
-    height: 208,
-    defaultSide: 'right',
-  },
-  {
-    id: 'notes',
-    label: 'widget-notes',
-    title: 'Notes',
-    height: 268,
-    defaultSide: 'right',
-  },
-  {
-    id: 'pomodoro',
-    label: 'widget-pomodoro',
-    title: 'Pomodoro',
-    height: 236,
-    defaultSide: 'right',
-  },
+  { id: 'clock', title: 'Clock', side: 'left', visible: true },
+  { id: 'calendar', title: 'Calendar', side: 'left', visible: true },
+  { id: 'prices', title: 'Prices', side: 'left', visible: true },
+  { id: 'worldClock', title: 'World clock', side: 'left', visible: false },
+  { id: 'weather', title: 'Weather', side: 'right', visible: true },
+  { id: 'tasks', title: 'Tasks', side: 'right', visible: true },
+  { id: 'notes', title: 'Notes', side: 'right', visible: true },
+  { id: 'pomodoro', title: 'Pomodoro', side: 'right', visible: false },
+  { id: 'system', title: 'System', side: 'right', visible: false },
 ];
 
-export const WIDGET_META_BY_ID = Object.fromEntries(
-  WIDGET_CATALOG.map((widget) => [widget.id, widget]),
-) as Record<WidgetId, WidgetMeta>;
+const PRICE_ROW = 48;
+const MAX_PRICE_ROWS = 8;
+const CITY_ROW = 52;
+const MAX_CITY_ROWS = 7;
 
-export function getWidgetLabel(id: WidgetId): string {
-  return WIDGET_META_BY_ID[id].label;
+/** Window height that fits the content without scrolling. */
+export function widgetHeight(id: WidgetId, data: WidgetData): number {
+  const content: Record<WidgetId, number> = {
+    // The clock needs no title, so its header lies over the content.
+    clock: 148 - WIDGET_HEADER_HEIGHT,
+    calendar: 262,
+    // Rows, then the status line.
+    prices: clamp(data.prices.rows.length, 2, MAX_PRICE_ROWS) * PRICE_ROW + 34,
+    worldClock:
+      clamp(data.worldClock.cities.length, 2, MAX_CITY_ROWS) * CITY_ROW + 10,
+    weather: 204,
+    tasks: 264,
+    notes: 284,
+    pomodoro: 264,
+    system: 136,
+  };
+  return content[id] + WIDGET_HEADER_HEIGHT;
+}
+
+export function widgetLabel(id: WidgetId): string {
+  return `widget-${id}`;
 }

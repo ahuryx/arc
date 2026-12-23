@@ -1,10 +1,23 @@
 export type WidgetId =
-  'calendar' | 'clock' | 'crypto' | 'notes' | 'pomodoro' | 'weather';
+  | 'calendar'
+  | 'clock'
+  | 'notes'
+  | 'pomodoro'
+  | 'prices'
+  | 'system'
+  | 'tasks'
+  | 'weather'
+  | 'worldClock';
 
 export type ArrangeSide = 'left' | 'right';
 
-/** Preference: fixed dark/light, or follow OS. */
+/** Light or dark; `system` follows the OS. */
 export type ThemeId = 'dark' | 'light' | 'system';
+
+/** What widgets are made of. `glass` is macOS only. */
+export type Surface = 'glass' | 'solid' | 'translucent';
+
+export type Accent = 'blue' | 'gold' | 'green' | 'mono' | 'rose';
 
 export interface WidgetState {
   visible: boolean;
@@ -14,68 +27,75 @@ export interface WidgetState {
   side: ArrangeSide;
 }
 
-/** Shell / layout prefs — not widget content. */
+/** Shell and layout prefs, not widget content. */
 export interface WorkspaceSettings {
   widgets: Record<WidgetId, WidgetState>;
   locked: boolean;
   keepOnTop: boolean;
-  /** Default side for newly enabled widgets. */
-  arrangeSide: ArrangeSide;
-  /** When true, show/hide/side/gap changes re-stack widgets. */
+  /** When true, any change that moves widgets re-stacks them. */
   autoArrange: boolean;
   edgeGap: number;
   widgetGap: number;
   startWithWindows: boolean;
   initialized: boolean;
-  /** One-shot: show Clock when every widget was left hidden. */
-  hostRecoveryV1?: boolean;
-  /** One-shot: catalog default left/right columns. */
-  sideLayoutV1?: boolean;
-  /** App theme preference (Workspace-owned). */
   theme: ThemeId;
+  surface: Surface;
+  accent: Accent;
 }
 
-export interface NoteTab {
-  id: string;
-  body: string;
-}
+export type CalendarMode = 'gregorian' | 'hijri' | 'jalali';
 
-export interface NotesData {
-  tabs: NoteTab[];
-  active: string;
-}
-
-export type CalendarMode = 'gregorian' | 'jalali';
-
-/** Clock display: 12-hour (AM/PM) or 24-hour. */
 export type TimeFormat = '12' | '24';
 
-export type CryptoQuote = 'toman' | 'usd';
-
-export interface CryptoRow {
-  id: string;
-  symbol: string;
-  quote: CryptoQuote;
+export interface Place {
+  name: string;
+  /** Null until looked up (cities saved by older versions). */
+  latitude: number | null;
+  longitude: number | null;
 }
 
-export interface CryptoData {
-  rows: CryptoRow[];
+export interface City {
+  name: string;
+  /** IANA id, e.g. Asia/Tehran. */
+  timeZone: string;
 }
 
-/** Per-widget content prefs — separate from WorkspaceSettings. */
+/** `asset` and `quote` are codes from feeds/prices/assets.ts. */
+export interface PriceRow {
+  asset: string;
+  quote: string;
+}
+
+export type PomodoroPhase = 'long' | 'short' | 'work';
+
+export interface PomodoroRun {
+  phase: PomodoroPhase;
+  /** Finished focus rounds. */
+  completed: number;
+  /** Wall-clock end while running; null while paused. */
+  endsAt: number | null;
+  /** Milliseconds left while paused; null = a full phase. */
+  remaining: number | null;
+}
+
+export interface PomodoroDurations {
+  work: number;
+  short: number;
+  long: number;
+}
+
+/** Per-widget content prefs. */
 export interface WidgetData {
-  notes: NotesData;
-  weather: { city: string };
+  weather: { place: Place; units: 'c' | 'f' };
   calendar: { mode: CalendarMode };
-  /** `timeZone`: IANA id (e.g. Asia/Tehran); null = device time. */
+  /** `timeZone` null = device time. */
   clock: { timeFormat: TimeFormat; timeZone: string | null };
-  pomodoro: { work: number; short: number; long: number };
-  crypto: CryptoData;
+  worldClock: { cities: City[] };
+  pomodoro: PomodoroDurations & { run: PomodoroRun };
+  prices: { rows: PriceRow[] };
 }
 
 export interface AppState {
   workspace: WorkspaceSettings;
   data: WidgetData;
 }
-
-export const APP_STATE_CHANGED_EVENT = 'app-state-changed';
