@@ -1,34 +1,34 @@
-# Widget App — domain language
+# Arc — domain language
 
-Desktop widgets powered by a Tauri 2 host and React user interfaces.
+Desktop widgets: a Tauri 2 host and React windows.
 
 ## Terms
 
-| Term                      | Meaning                                                                                                        |
-| ------------------------- | -------------------------------------------------------------------------------------------------------------- |
-| **Widget**                | One frameless webview (`widget-<id>`) + React content                                                          |
-| **Workspace**             | Shell prefs: visibility, positions, lock, keep-on-top, arrange, autostart, **theme**                           |
-| **Widget data**           | Content prefs: notes tabs, weather city, calendar mode, pomodoro durations                                     |
-| **WorkspaceHost**         | Deep module for tray + settings + widget lifecycle actions                                                     |
-| **Theme**                 | Workspace-owned `dark` \| `light` \| `system`; CSS `.dark` class + native window appearance follow resolved OS/preference |
-| **Locale / CalendarMode** | Default English + Gregorian; optional Jalali (شمسی) via Settings — FA text uses Vazirmatn                      |
-| **GlassSurface**          | Transparent window + acrylic/mica effects + CSS tint (aspirational; runtime uses solid native window surfaces today) |
-| **LiveFeed**              | Polling snapshot stream (`subscribe` / `getSnapshot`) for crypto & weather                                     |
-| **Catalog**               | Widget metadata only (controller-safe; no React); owns fitted content heights                                  |
-| **Registry**              | Catalog + React components (widget webviews only)                                                              |
-| **Controller**            | Hidden webview that owns tray + window lifecycle                                                               |
-| **Settings window**       | Dedicated window for workspace + widget data                                                                   |
-| **Arrange**               | Stack visible widgets into left/right columns by per-widget `side`                                             |
-| **Auto-arrange**          | When on (default), show/hide/side/gap changes re-stack automatically                                           |
-| **Side**                  | Per-widget `left` \| `right` column for arrange                                                                |
+| Term              | Meaning                                                                                                            |
+| ----------------- | ------------------------------------------------------------------------------------------------------------------ |
+| **Widget**        | One frameless window (`widget-<id>`) with one React component                                                      |
+| **Controller**    | Hidden window. The only one that opens, moves and closes windows; owns the tray, autostart and quit                |
+| **Action**        | A request from any window to the controller, sent as an event (`core/actions.ts`)                                  |
+| **Document**      | `settings`, `notes` or `tasks`: a JSON file that Rust owns. Windows read it, send patches and get change events    |
+| **Workspace**     | The part of the settings about windows and look: visibility, positions, lock, keep on top, arrange, theme, surface |
+| **Widget data**   | The part of the settings about content: cities, price rows, calendar mode, pomodoro lengths                        |
+| **Theme**         | `dark` (default), `light` or `system`                                                                              |
+| **Surface**       | What windows are made of: `solid`, `translucent` (blurred desktop) or `glass` (Liquid Glass, macOS 26 only)        |
+| **Accent**        | `gold` (default, the Ahuryx colour), `mono`, `blue`, `green` or `rose`                                             |
+| **Catalog**       | Titles and window heights of the widgets, without React (`core/widgetCatalog.ts`)                                  |
+| **Live feed**     | Data that refreshes on a timer and knows when it is stale (`core/liveFeed.ts`): weather and prices                 |
+| **Arrange**       | Stack the visible widgets in columns from the left and right edge of the main screen                               |
+| **Auto-arrange**  | When on (default), every change of widgets, sides or gaps arranges again                                           |
+| **Calendar mode** | Gregorian with English text, or Jalali (شمسی) with Persian text in Vazirmatn                                       |
 
-## Seams (keep thin)
+## Rules
 
-- Controller imports **catalog**, never **registry**
-- Settings UI, tray, and widget lifecycle call **WorkspaceHost**, not
-  store/manager directly
-- Widget content persists via `updateWidgetData` / host helpers; layout via
-  `updateWorkspace` / `updateWidgetState`
-- Theme lives on **Workspace**, not Widget data; host applies CSS + native
-  window appearance
-- `settingsStore` / `widgetManager` = host implementation only
+- Only the controller manages windows. Other windows send an action.
+- Rust writes the files, one patch at a time, so two windows cannot overwrite
+  each other. Never keep settings anywhere else.
+- Stored data can be old, edited by hand or broken: read it through the
+  `normalize` step of its store, which fills in defaults.
+- Resetting the settings must never touch notes or tasks.
+- Every window has only the permissions it needs (`src-tauri/capabilities/`),
+  and a new data source must be added to the CSP in `src-tauri/tauri.conf.json`.
+- Dates and time zones go through `lib/dates.ts`.

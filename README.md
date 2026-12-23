@@ -17,14 +17,23 @@ Cross-platform desktop app for **Windows**, **macOS**, and **Linux**, built with
 
 ## Features
 
-- **System tray host** — show, hide, arrange, and lock widgets from the tray
-- **Built-in widgets** — Clock, Calendar, Crypto, Weather, Notes, Pomodoro
-- **Workspace controls** — keep-on-top, auto-arrange (left/right columns),
-  launch at startup, theme (`dark` / `light` / `system`)
-- **Locale options** — English + Gregorian by default; optional Jalali (شمسی)
-  calendar with Persian UI
-- **Settings window** — configure workspace prefs and per-widget data in one
-  place
+- **Nine widgets**
+  - **Clock** and **World clock** — any time zone, 12 or 24 hours
+  - **Calendar** — Gregorian or Jalali (شمسی)
+  - **Prices** — currencies, gold and coins, each in the currency you choose,
+    including Toman prices from Iran
+  - **Weather** — now and the next four days, for any city
+  - **Tasks** — a short to-do list
+  - **Notes** — several notes with Markdown, and a large window with search,
+    pins and a trash (<kbd>F11</kbd> for full screen)
+  - **Pomodoro** — with a notification when a phase ends
+  - **System** — processor, memory, disk and network
+- **Your look** — dark, light or system theme; five accent colours; a solid or a
+  translucent material, and Liquid Glass on macOS 26
+- **Your layout** — columns on the left and right, or drag widgets anywhere;
+  lock them, or keep them above other windows
+- **Tray menu** — show, hide, arrange and lock widgets
+- **Updates inside the app** — Settings → About
 
 ## Screenshots
 
@@ -34,14 +43,14 @@ Cross-platform desktop app for **Windows**, **macOS**, and **Linux**, built with
 
 Prebuilt installers for Windows, macOS, and Linux are published on the
 [Releases page](https://github.com/ahuryx/arc/releases). Each release provides
-platform-native packages (`.msi`/`.exe`, `.dmg`/`.app`, AppImage/`.deb`).
+platform-native packages (`.exe`, `.dmg`, AppImage/`.deb`).
 
 To build from source instead, follow the steps below.
 
 ## Requirements
 
-- [Node.js](https://nodejs.org/) 20+
-- [pnpm](https://pnpm.io/)
+- [Node.js](https://nodejs.org/) 22.13+
+- [pnpm](https://pnpm.io/) 11
 - [Rust](https://www.rust-lang.org/tools/install) (stable)
 - Platform toolchain:
   - **Windows**: WebView2 (preinstalled on Win10/11)
@@ -68,20 +77,41 @@ pnpm tauri dev
 | ------------------ | ----------------------------------------------------- |
 | `pnpm dev`         | Vite frontend only                                    |
 | `pnpm build`       | Typecheck + production frontend build                 |
+| `pnpm lint`        | ESLint                                                |
+| `pnpm test`        | Unit tests                                            |
 | `pnpm tauri dev`   | Run the full desktop app                              |
 | `pnpm tauri build` | Produce installers / bundles for the current platform |
 
 ## Project layout
 
 ```
-src/                 React UI (widgets, settings, shell)
-src/core/            Catalog, host, types, theme
-src/widgets/         Per-widget React surfaces
+src/core/            Settings, notes and tasks stores, window manager, tray
+src/feeds/           Weather and prices
+src/widgets/         One folder per widget
+src/notes/           Notes editor and the large notes window
 src/settings/        Settings window
-src/feeds/           Live data (crypto, weather)
-src-tauri/           Rust / Tauri host (tray, windows, store)
-CONTEXT.md           Domain language for contributors
+src/shell/           Window frames
+src-tauri/src/       Rust host: files on disk, system numbers, window backdrop
+src-tauri/capabilities/  What each window is allowed to do
+CONTEXT.md           Words and rules for contributors
 ```
+
+## Data and credits
+
+Arc has no account, no tracking and no server of its own. Settings, notes and
+tasks stay on your computer. The widgets read public data from:
+
+- [Open-Meteo](https://open-meteo.com/) — weather and city search (CC BY 4.0)
+- [Binance](https://www.binance.com/), [CoinGecko](https://www.coingecko.com/)
+  and [Nobitex](https://nobitex.ir/) — coins
+- [currency-api](https://github.com/fawazahmed0/exchange-api) — currencies
+- [Gold API](https://gold-api.com/) — gold and silver
+- Tehran cash market prices — see `src/feeds/prices/sources.ts`
+
+Flags are from [circle-flags](https://github.com/HatScripts/circle-flags) (MIT),
+coin icons from [Ledger](https://github.com/LedgerHQ/crypto-icons). The fonts
+are [Geist](https://github.com/vercel/geist-font) and
+[Vazirmatn](https://github.com/rastikerdar/vazirmatn) (both OFL 1.1).
 
 ## Contributing
 

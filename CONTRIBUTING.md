@@ -21,8 +21,8 @@ Before large work, open an issue so we can align on design. Domain terms live in
 
 ## Development setup
 
-1. Install [Node.js](https://nodejs.org/) 20+, [pnpm](https://pnpm.io/), and
-   [Rust](https://www.rust-lang.org/tools/install)
+1. Install [Node.js](https://nodejs.org/) 22.13+, [pnpm](https://pnpm.io/) 11,
+   and [Rust](https://www.rust-lang.org/tools/install)
 2. Install [Tauri prerequisites](https://v2.tauri.app/start/prerequisites/) for
    your OS
 3. Clone and run:
@@ -39,13 +39,9 @@ Recommended editor extensions: Tauri + rust-analyzer (see
 
 ## Architecture notes
 
-Keep seams thin (see CONTEXT.md):
-
-- Controller imports **catalog**, never **registry**
-- Settings, tray, and widget lifecycle go through **WorkspaceHost**
-- Theme lives on **Workspace**, not widget data
-- Widget content → `updateWidgetData`; layout → `updateWorkspace` /
-  `updateWidgetState`
+See the rules in [CONTEXT.md](CONTEXT.md). To add a widget: add its id to
+`WidgetId`, its entry to the catalog, its icon, its component in `App.tsx`, and
+a settings page if it has options. TypeScript points at every place you miss.
 
 Match existing patterns: TypeScript + React for UI, Rust/Tauri for host
 concerns, Tailwind + existing UI components for styling.
@@ -55,8 +51,9 @@ concerns, Tailwind + existing UI components for styling.
 1. Fork the repo and create a branch from `main` (`fix/…`, `feat/…`, or
    `docs/…`)
 2. Keep changes focused — one concern per PR when practical
-3. Ensure the app builds and the path you touched still works under
-   `pnpm tauri dev`
+3. Run `pnpm lint`, `pnpm test` and `pnpm build`, and check the path you touched
+   under `pnpm tauri dev`. For Rust changes also run `cargo fmt`, `cargo clippy`
+   and `cargo test` in `src-tauri`
 4. Fill out the PR template: what changed, why, and how you tested
 5. Link related issues
 
