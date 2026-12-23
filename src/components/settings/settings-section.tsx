@@ -1,59 +1,50 @@
 import type { ReactNode } from 'react';
 
-import { cn } from '@/lib/utils';
-
 export function SettingsSection({
   title,
+  description,
   children,
-  className,
 }: {
-  title: string;
+  title?: string;
+  description?: string;
   children: ReactNode;
-  className?: string;
 }) {
   return (
-    <section
-      className={cn(
-        'flex flex-col gap-2 rounded-lg border border-border bg-muted/50 p-3',
-        className,
-      )}
-    >
-      <h2 className="text-[10px] font-semibold tracking-[0.16em] text-muted-foreground uppercase">
-        {title}
-      </h2>
-      <div className="flex flex-col gap-1">{children}</div>
+    <section className="flex flex-col gap-1">
+      {title ? <h3 className="text-[13px] font-semibold">{title}</h3> : null}
+      {description ? (
+        <p className="max-w-[60ch] text-[12.5px] text-muted-foreground">
+          {description}
+        </p>
+      ) : null}
+      <div className="flex flex-col divide-y">{children}</div>
     </section>
   );
 }
 
 export function SettingsRow({
   label,
+  detail,
   htmlFor,
   children,
-  className,
 }: {
   label: string;
+  detail?: string;
+  /** Id of the control, so a click on the label reaches it. */
   htmlFor?: string;
   children: ReactNode;
-  className?: string;
 }) {
+  const Label = htmlFor ? 'label' : 'span';
   return (
-    <div
-      className={cn(
-        'flex min-h-9 items-center justify-between gap-3 py-1',
-        className,
-      )}
-    >
-      {htmlFor ? (
-        <label
-          htmlFor={htmlFor}
-          className="cursor-pointer text-[13px] text-foreground/80"
-        >
+    <div className="flex min-h-11 items-center justify-between gap-4 py-1.5">
+      <div className="min-w-0">
+        <Label htmlFor={htmlFor} className="text-[13px]">
           {label}
-        </label>
-      ) : (
-        <span className="text-[13px] text-foreground/80">{label}</span>
-      )}
+        </Label>
+        {detail ? (
+          <p className="text-[12px] text-muted-foreground">{detail}</p>
+        ) : null}
+      </div>
       <div className="flex shrink-0 items-center gap-2">{children}</div>
     </div>
   );

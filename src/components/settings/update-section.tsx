@@ -64,17 +64,17 @@ export function UpdateSection() {
   }
 
   return (
-    <div className="flex flex-col items-center gap-2">
-      <p className="text-[12px] text-muted-foreground" role="status">
+    <div className="flex items-center gap-3">
+      <p className="text-[13px]" role="status">
         {statusText(state)}
       </p>
       {state.kind === 'available' ? (
-        <Button type="button" size="sm" onClick={() => install(state.update)}>
-          Update &amp; restart
+        <Button size="sm" onClick={() => install(state.update)}>
+          Update and restart
         </Button>
       ) : null}
       {state.kind === 'current' || state.kind === 'error' ? (
-        <Button type="button" variant="outline" size="sm" onClick={runCheck}>
+        <Button variant="outline" size="sm" onClick={runCheck}>
           Check for updates
         </Button>
       ) : null}

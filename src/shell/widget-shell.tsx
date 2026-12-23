@@ -1,48 +1,68 @@
 import type { ReactNode } from 'react';
 
-import { Settings } from 'lucide-react';
+import { Settings, X } from 'lucide-react';
 
-import type { WidgetId } from '@/core/types';
+import type { WidgetMeta } from '@/core/widgetCatalog';
 
 import { Button } from '@/components/ui/button';
-import { useAppState } from '@/core/useAppState';
-import { openSettings } from '@/core/workspaceHost';
+import { openSettings } from '@/core/actions';
+import { patchWidget } from '@/core/settingsStore';
+import { useWidgetPosition } from '@/hooks/use-widget-position';
+import { cn } from '@/lib/utils';
 
-interface WidgetShellProps {
-  title: string;
-  widgetId: WidgetId;
+import { WIDGET_ICONS } from './widget-icons';
+
+export function WidgetShell({
+  widget,
+  children,
+}: {
+  widget: WidgetMeta;
   children: ReactNode;
-}
-
-export function WidgetShell({ title, widgetId, children }: WidgetShellProps) {
-  const { workspace } = useAppState();
+}) {
+  const locked = useWidgetPosition(widget.id);
+  const Icon = WIDGET_ICONS[widget.id];
+  const untitled = widget.id === 'clock';
 
   return (
-    <div className="relative flex size-full flex-col overflow-hidden rounded-lg border border-border bg-card text-card-foreground shadow-sm">
+    <div className="group/widget relative flex size-full flex-col overflow-hidden window-surface">
       <header
-        className="flex h-8 shrink-0 items-center justify-between border-b border-border px-2.5 pe-1.5"
-        data-tauri-drag-region={workspace.locked ? undefined : true}
+        className={cn(
+          'flex h-10 shrink-0 items-center gap-2 ps-4 pe-2',
+          untitled && 'absolute inset-x-0 top-0 z-10',
+        )}
+        data-tauri-drag-region={locked ? undefined : true}
       >
-        <span className="truncate text-[11px] font-semibold tracking-[0.12em] text-muted-foreground uppercase">
-          {title}
-        </span>
-        <div className="flex items-center gap-0.5" data-no-drag>
+        <h1
+          className={cn(
+            'pointer-events-none flex min-w-0 flex-1 items-center gap-2 text-[13px] font-semibold',
+            untitled && 'opacity-0',
+          )}
+        >
+          <Icon className="size-3.5 text-muted-foreground" aria-hidden />
+          <span className="truncate">{widget.title}</span>
+        </h1>
+        <div className="flex opacity-0 transition-opacity group-focus-within/widget:opacity-100 group-hover/widget:opacity-100">
           <Button
-            type="button"
             variant="ghost"
             size="icon"
-            className="size-6 text-muted-foreground hover:text-foreground"
-            title="Settings"
-            aria-label="Settings"
-            onClick={() => void openSettings(widgetId)}
+            title={`${widget.title} settings`}
+            aria-label={`${widget.title} settings`}
+            onClick={() => openSettings(widget.id)}
           >
-            <Settings className="size-3" />
+            <Settings />
+          </Button>
+          <Button
+            variant="ghost"
+            size="icon"
+            title="Hide widget"
+            aria-label="Hide widget"
+            onClick={() => void patchWidget(widget.id, { visible: false })}
+          >
+            <X />
           </Button>
         </div>
       </header>
-      <div className="min-h-0 flex-1 overflow-hidden" data-no-drag>
-        {children}
-      </div>
+      <main className="min-h-0 flex-1">{children}</main>
     </div>
   );
 }

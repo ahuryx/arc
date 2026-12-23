@@ -1,5 +1,5 @@
-import * as SelectPrimitive from '@radix-ui/react-select';
 import { Check, ChevronDown, ChevronUp } from 'lucide-react';
+import { Select as SelectPrimitive } from 'radix-ui';
 import * as React from 'react';
 
 import { cn } from '@/lib/utils';
@@ -95,7 +95,7 @@ export function SelectContent({
     <SelectPrimitive.Portal>
       <SelectPrimitive.Content
         className={cn(
-          'relative z-50 max-h-72 min-w-32 overflow-hidden rounded-md border border-border bg-card text-foreground',
+          'relative z-50 max-h-72 min-w-32 overflow-hidden rounded-md border border-border bg-popover text-foreground',
           position === 'popper' &&
             'data-[side=bottom]:translate-y-1 data-[side=top]:-translate-y-1',
           className,
@@ -125,10 +125,7 @@ export function SelectLabel({
 }: React.ComponentProps<typeof SelectPrimitive.Label>) {
   return (
     <SelectPrimitive.Label
-      className={cn(
-        'px-2 py-1.5 text-[11px] font-semibold tracking-wider text-muted-foreground uppercase',
-        className,
-      )}
+      className={cn('px-2 py-1.5 text-[11px] text-muted-foreground', className)}
       {...props}
     />
   );
@@ -143,7 +140,7 @@ export function SelectItem({
     <SelectPrimitive.Item
       className={cn(
         'relative flex w-full cursor-default items-center rounded-sm py-1.5 ps-2 pe-8 text-[13px] outline-none select-none',
-        'focus:bg-accent focus:text-accent-foreground',
+        'focus:bg-accent focus:text-foreground',
         'data-disabled:pointer-events-none data-disabled:opacity-50',
         className,
       )}

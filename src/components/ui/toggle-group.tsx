@@ -1,14 +1,14 @@
 import type { VariantProps } from 'class-variance-authority';
 
-import * as ToggleGroupPrimitive from '@radix-ui/react-toggle-group';
 import { cva } from 'class-variance-authority';
+import { ToggleGroup as ToggleGroupPrimitive } from 'radix-ui';
 import * as React from 'react';
 import { use, useMemo } from 'react';
 
 import { cn } from '@/lib/utils';
 
 const toggleGroupVariants = cva(
-  'inline-flex items-center justify-center rounded-md border border-border bg-muted p-0.5',
+  'inline-flex items-center justify-center rounded-lg bg-muted p-0.5',
   {
     variants: {
       size: {
@@ -23,7 +23,7 @@ const toggleGroupVariants = cva(
 );
 
 const toggleGroupItemVariants = cva(
-  'inline-flex cursor-default items-center justify-center gap-1 rounded-sm px-2.5 text-[12px] font-medium text-muted-foreground transition-colors outline-none',
+  'inline-flex cursor-default items-center justify-center gap-1 rounded-md px-2.5 text-[12px] font-medium text-muted-foreground transition-colors outline-none',
   {
     variants: {
       size: {
@@ -75,7 +75,7 @@ export function ToggleGroupItem({
       className={cn(
         toggleGroupItemVariants({ size: size ?? context.size }),
         'hover:text-foreground focus-visible:bg-accent/80',
-        'data-[state=on]:bg-accent data-[state=on]:text-accent-foreground',
+        'data-[state=on]:bg-accent data-[state=on]:text-foreground',
         className,
       )}
       {...props}
