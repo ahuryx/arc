@@ -1,171 +1,156 @@
 import type { LiveFeed } from '@/core/liveFeed';
+import type { Place } from '@/core/types';
 
 import { createPollingFeed } from '@/core/liveFeed';
+import { fetchJson } from '@/lib/utils';
+
+import type { Coordinates } from './placeSearch';
+
+import { searchPlaces } from './placeSearch';
+
+export type Sky =
+  | 'clear'
+  | 'cloudy'
+  | 'drizzle'
+  | 'fog'
+  | 'overcast'
+  | 'rain'
+  | 'sleet'
+  | 'snow'
+  | 'storm';
 
 export interface WeatherDay {
+  date: string;
   weekday: string;
   high: number;
   low: number;
-  code: number;
+  sky: Sky;
   condition: string;
 }
 
+/** Temperatures in °C, wind in km/h. */
 export interface WeatherData {
   temperature: number;
+  feelsLike: number;
   condition: string;
-  code: number;
-  city: string;
-  humidity: number | null;
-  wind: number | null;
-  high: number | null;
-  low: number | null;
+  sky: Sky;
+  isDay: boolean;
+  humidity: number;
+  wind: number;
+  high: number;
+  low: number;
   days: WeatherDay[];
 }
 
-interface GeocodeResult {
-  results?: {
-    latitude: number;
-    longitude: number;
-    name: string;
-  }[];
-}
-
-interface ForecastResult {
-  current?: {
+interface Forecast {
+  current: {
     temperature_2m: number;
+    apparent_temperature: number;
     weather_code: number;
-    relative_humidity_2m?: number;
-    wind_speed_10m?: number;
+    is_day: 0 | 1;
+    relative_humidity_2m: number;
+    wind_speed_10m: number;
   };
-  daily?: {
-    time?: string[];
-    weather_code?: number[];
-    temperature_2m_max?: number[];
-    temperature_2m_min?: number[];
+  daily: {
+    time: string[];
+    weather_code: number[];
+    temperature_2m_max: number[];
+    temperature_2m_min: number[];
   };
 }
 
-type GeocodePlace = NonNullable<GeocodeResult['results']>[number];
-
-type ForecastDaily = NonNullable<ForecastResult['daily']>;
-
-const WEATHER_CODES: Record<number, string> = {
-  0: 'Clear',
-  1: 'Mainly clear',
-  2: 'Partly cloudy',
-  3: 'Overcast',
-  45: 'Fog',
-  48: 'Fog',
-  51: 'Drizzle',
-  61: 'Rain',
-  63: 'Rain',
-  65: 'Heavy rain',
-  71: 'Snow',
-  80: 'Showers',
-  95: 'Thunderstorm',
+/** Every WMO code Open-Meteo can send. */
+const WMO: Partial<Record<number, [Sky, string]>> = {
+  0: ['clear', 'Clear'],
+  1: ['clear', 'Mainly clear'],
+  2: ['cloudy', 'Partly cloudy'],
+  3: ['overcast', 'Overcast'],
+  45: ['fog', 'Fog'],
+  48: ['fog', 'Freezing fog'],
+  51: ['drizzle', 'Light drizzle'],
+  53: ['drizzle', 'Drizzle'],
+  55: ['drizzle', 'Heavy drizzle'],
+  56: ['sleet', 'Freezing drizzle'],
+  57: ['sleet', 'Freezing drizzle'],
+  61: ['rain', 'Light rain'],
+  63: ['rain', 'Rain'],
+  65: ['rain', 'Heavy rain'],
+  66: ['sleet', 'Freezing rain'],
+  67: ['sleet', 'Freezing rain'],
+  71: ['snow', 'Light snow'],
+  73: ['snow', 'Snow'],
+  75: ['snow', 'Heavy snow'],
+  77: ['snow', 'Snow grains'],
+  80: ['rain', 'Light showers'],
+  81: ['rain', 'Showers'],
+  82: ['rain', 'Heavy showers'],
+  85: ['snow', 'Snow showers'],
+  86: ['snow', 'Heavy snow showers'],
+  95: ['storm', 'Thunderstorm'],
+  96: ['storm', 'Storm with hail'],
+  99: ['storm', 'Storm with hail'],
 };
 
-const WEEKDAYS = ['SUN', 'MON', 'TUE', 'WED', 'THU', 'FRI', 'SAT'] as const;
-
-export function weatherConditionLabel(code: number): string {
-  return WEATHER_CODES[code] ?? 'Unknown';
+export function describeWeather(code: number): {
+  sky: Sky;
+  condition: string;
+} {
+  const [sky, condition] = WMO[code] ?? (['overcast', 'Cloudy'] as const);
+  return { sky, condition };
 }
 
-async function fetchJson<T>(url: string, errorMessage: string): Promise<T> {
-  const response = await fetch(url);
-  if (!response.ok) throw new Error(errorMessage);
-  return (await response.json()) as T;
+const weekday = new Intl.DateTimeFormat('en-US', {
+  weekday: 'short',
+  timeZone: 'UTC',
+});
+
+async function locate({
+  name,
+  latitude,
+  longitude,
+}: Place): Promise<Coordinates> {
+  if (latitude != null && longitude != null) return { latitude, longitude };
+  const found = (await searchPlaces(name)).at(0);
+  if (!found) throw new Error(`City not found: ${name}`);
+  return found;
 }
 
-async function findPlace(city: string): Promise<GeocodePlace> {
-  const url = `https://geocoding-api.open-meteo.com/v1/search?name=${encodeURIComponent(city)}&count=1&language=en&format=json`;
-  const geocode = await fetchJson<GeocodeResult>(url, 'Could not look up city');
-  const place = geocode.results?.[0];
+async function fetchWeather(place: Place): Promise<WeatherData> {
+  const { latitude, longitude } = await locate(place);
+  const { current, daily } = await fetchJson<Forecast>(
+    `https://api.open-meteo.com/v1/forecast?latitude=${latitude}&longitude=${longitude}` +
+      '&current=temperature_2m,apparent_temperature,weather_code,is_day,relative_humidity_2m,wind_speed_10m' +
+      '&daily=weather_code,temperature_2m_max,temperature_2m_min&forecast_days=5&timezone=auto',
+  );
 
-  if (!place) throw new Error(`City not found: ${city}`);
-  return place;
-}
-
-async function fetchForecast(place: GeocodePlace): Promise<ForecastResult> {
-  const url =
-    `https://api.open-meteo.com/v1/forecast?latitude=${place.latitude}` +
-    `&longitude=${place.longitude}` +
-    `&current=temperature_2m,weather_code,relative_humidity_2m,wind_speed_10m` +
-    `&daily=weather_code,temperature_2m_max,temperature_2m_min` +
-    `&forecast_days=4&timezone=auto`;
-  return fetchJson<ForecastResult>(url, 'Could not load weather');
-}
-
-function roundOptional(value: number | undefined): number | null {
-  return typeof value === 'number' ? Math.round(value) : null;
-}
-
-function buildWeatherDays(daily?: ForecastDaily): WeatherDay[] {
-  const days: WeatherDay[] = [];
-  const times = daily?.time ?? [];
-
-  for (let index = 1; index < Math.min(times.length, 4); index += 1) {
-    const high = daily?.temperature_2m_max?.[index];
-    const low = daily?.temperature_2m_min?.[index];
-    if (typeof high !== 'number' || typeof low !== 'number') continue;
-
-    const code = daily?.weather_code?.[index] ?? 0;
-    const date = new Date(`${times[index]}T12:00:00`);
-    days.push({
-      weekday: WEEKDAYS[date.getDay()] ?? '—',
-      high: Math.round(high),
-      low: Math.round(low),
-      code,
-      condition: weatherConditionLabel(code),
-    });
-  }
-
-  return days;
-}
-
-export async function fetchWeather(city: string): Promise<WeatherData> {
-  const trimmed = city.trim();
-
-  if (!trimmed) {
-    throw new Error('Enter a city name');
-  }
-
-  const place = await findPlace(trimmed);
-  const forecast = await fetchForecast(place);
-  const { current } = forecast;
-
-  if (!current) {
-    throw new Error('Weather unavailable');
-  }
-
-  const { daily } = forecast;
   return {
-    city: place.name,
-    temperature: Math.round(current.temperature_2m),
-    code: current.weather_code,
-    condition: weatherConditionLabel(current.weather_code),
-    humidity: roundOptional(current.relative_humidity_2m),
-    wind: roundOptional(current.wind_speed_10m),
-    high: roundOptional(daily?.temperature_2m_max?.[0]),
-    low: roundOptional(daily?.temperature_2m_min?.[0]),
-    days: buildWeatherDays(daily),
+    ...describeWeather(current.weather_code),
+    temperature: current.temperature_2m,
+    feelsLike: current.apparent_temperature,
+    isDay: current.is_day === 1,
+    humidity: Math.round(current.relative_humidity_2m),
+    wind: Math.round(current.wind_speed_10m),
+    high: daily.temperature_2m_max[0],
+    low: daily.temperature_2m_min[0],
+    days: daily.time.slice(1).map((date, index) => ({
+      ...describeWeather(daily.weather_code[index + 1]),
+      date,
+      weekday: weekday.format(new Date(date)),
+      high: daily.temperature_2m_max[index + 1],
+      low: daily.temperature_2m_min[index + 1],
+    })),
   };
 }
 
-const feeds = new Map<string, LiveFeed<WeatherData | null>>();
+export function createWeatherFeed(place: Place): LiveFeed<WeatherData | null> {
+  return createPollingFeed<WeatherData | null>({
+    intervalMs: 15 * 60_000,
+    initial: null,
+    fetch: () => fetchWeather(place),
+  });
+}
 
-export function getWeatherFeed(city: string): LiveFeed<WeatherData | null> {
-  const key = `v2:${city.trim().toLowerCase() || 'tehran'}`;
-  let feed = feeds.get(key);
-
-  if (!feed) {
-    feed = createPollingFeed({
-      intervalMs: 15 * 60 * 1000,
-      initial: null,
-      fetch: async () => fetchWeather(city),
-    });
-    feeds.set(key, feed);
-  }
-
-  return feed;
+export function formatTemperature(celsius: number, units: 'c' | 'f'): string {
+  const degrees = units === 'f' ? celsius * 1.8 + 32 : celsius;
+  return `${Math.round(degrees)}°`;
 }

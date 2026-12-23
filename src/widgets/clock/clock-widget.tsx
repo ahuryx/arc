@@ -1,45 +1,30 @@
-import { useEffect, useState } from 'react';
+import { useNow, useSettings } from '@/hooks/use-stores';
+import { formatDate, timeParts, timeZoneLabel } from '@/lib/dates';
 
-import { useAppState } from '@/core/useAppState';
-import {
-  formatGregorianDate,
-  formatJalaliDate,
-  formatTime,
-  timeZoneLabel,
-} from '@/lib/dates';
-import { cn } from '@/lib/utils';
-
-/** Live clock with seconds. */
 export function ClockWidget() {
-  const { data } = useAppState();
-  const showJalali = data.calendar.mode === 'jalali';
-  const { timeFormat, timeZone } = data.clock;
-  const [now, setNow] = useState(() => new Date());
-
-  useEffect(() => {
-    const id = window.setInterval(() => setNow(new Date()), 1000);
-    return () => window.clearInterval(id);
-  }, []);
+  const { clock, calendar } = useSettings().data;
+  const { timeFormat, timeZone } = clock;
+  const now = useNow('second');
+  const { time, seconds, period } = timeParts(now, timeFormat, timeZone);
 
   return (
-    <div className="flex h-full flex-col items-center justify-center gap-1.5 px-4 py-3">
-      <div className="text-[44px] leading-none font-extralight tracking-tight text-foreground tabular-nums">
-        {formatTime(now, timeFormat, timeZone)}
-      </div>
-      <div className="flex flex-col items-center gap-0.5">
-        <div className="text-[12px] font-medium text-muted-foreground">
-          {formatGregorianDate(now, timeZone)}
-          {timeZone ? ` · ${timeZoneLabel(timeZone)}` : null}
-        </div>
-        {showJalali ? (
-          <div
-            className={cn('font-fa text-[12px] font-medium text-foreground/75')}
-            dir="rtl"
-          >
-            {formatJalaliDate(now, timeZone)}
-          </div>
-        ) : null}
-      </div>
+    <div className="flex h-full flex-col items-center justify-center gap-2.5">
+      <time
+        dateTime={now.toISOString()}
+        className="flex items-end leading-none numerals"
+      >
+        <span className="bg-linear-to-b from-foreground to-foreground/70 bg-clip-text pe-1 text-[70px] leading-[0.95] font-semibold tracking-[-0.055em] text-transparent">
+          {time}
+        </span>
+        <span className="flex flex-col gap-1 pb-2 text-[15px] font-medium">
+          <span className="text-muted-foreground">{period}</span>
+          <span className="text-brand">{seconds}</span>
+        </span>
+      </time>
+      <p className="text-[13px] font-medium text-muted-foreground">
+        <bdi>{formatDate(now, calendar.mode, timeZone)}</bdi>
+        {timeZone ? `, ${timeZoneLabel(timeZone)}` : null}
+      </p>
     </div>
   );
 }

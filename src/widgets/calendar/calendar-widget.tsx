@@ -1,105 +1,87 @@
 import { ChevronLeft, ChevronRight } from 'lucide-react';
-import { useEffect, useMemo, useState } from 'react';
+import { useState } from 'react';
 
 import { Button } from '@/components/ui/button';
-import { useAppState } from '@/core/useAppState';
+import { useNow, useSettings } from '@/hooks/use-stores';
 import {
-  addMonths,
-  buildMonthGrid,
-  dayNumber,
-  formatMonthLabel,
+  formatDate,
+  formatDay,
+  formatMonth,
   isSameDay,
-  isWeekend,
+  monthGrid,
   startOfMonth,
+  stepMonth,
   weekdayLabels,
+  weekInfo,
 } from '@/lib/dates';
 import { cn } from '@/lib/utils';
 
-/**
- * Layout budget (content height):
- * pad 16 + nav 28 + gaps 16 + weekdays 20 + 6×28 day rows + 5×2 gaps ≈ 258
- */
 export function CalendarWidget() {
-  const { data } = useAppState();
-  const { mode } = data.calendar;
-  const [cursor, setCursor] = useState(() => startOfMonth(new Date(), mode));
-  const today = useMemo(() => new Date(), []);
-
-  useEffect(() => {
-    setCursor(startOfMonth(new Date(), mode));
-  }, [mode]);
-
-  const month = useMemo(() => startOfMonth(cursor, mode), [cursor, mode]);
-  const cells = useMemo(() => buildMonthGrid(month, mode), [month, mode]);
-  const keyedCells = useMemo(
-    () => cells.map((day, slot) => ({ day, key: `calendar-slot-${slot}` })),
-    [cells],
-  );
+  const { mode } = useSettings().data.calendar;
+  const today = useNow('minute');
+  /** Null follows the current month, also past midnight. */
+  const [chosen, setChosen] = useState<Date | null>(null);
+  const month = startOfMonth(chosen ?? today, mode);
+  const { firstDay, weekend } = weekInfo(mode);
+  const direction = mode === 'gregorian' ? 'ltr' : 'rtl';
 
   return (
-    <div className="flex h-full flex-col gap-2 px-2.5 py-2">
-      <div className="flex h-7 shrink-0 items-center gap-0.5">
+    <div className="flex h-full flex-col px-4 pb-3">
+      <div className="flex items-center gap-1 pb-1" dir={direction}>
+        <h2 className="flex-1 truncate text-[16px] font-semibold tracking-tight">
+          {formatMonth(month, mode)}
+        </h2>
+        {chosen ? (
+          <Button variant="ghost" size="sm" onClick={() => setChosen(null)}>
+            Today
+          </Button>
+        ) : null}
         <Button
-          type="button"
           variant="ghost"
           size="icon"
-          className="size-7"
           aria-label="Previous month"
-          onClick={() => setCursor((d) => addMonths(d, -1, mode))}
+          onClick={() => setChosen(stepMonth(month, -1, mode))}
         >
-          <ChevronLeft />
+          <ChevronLeft className="rtl:-scale-x-100" />
         </Button>
-        <div
-          className={cn(
-            'min-w-0 flex-1 truncate text-center text-[13px] font-semibold text-foreground',
-            mode === 'jalali' && 'font-fa',
-          )}
-          dir={mode === 'jalali' ? 'rtl' : 'ltr'}
-        >
-          {formatMonthLabel(month, mode)}
-        </div>
         <Button
-          type="button"
           variant="ghost"
           size="icon"
-          className="size-7"
           aria-label="Next month"
-          onClick={() => setCursor((d) => addMonths(d, 1, mode))}
+          onClick={() => setChosen(stepMonth(month, 1, mode))}
         >
-          <ChevronRight />
+          <ChevronRight className="rtl:-scale-x-100" />
         </Button>
       </div>
-
-      <div className="grid shrink-0 grid-cols-7 text-center text-[10px] font-medium text-muted-foreground">
-        {weekdayLabels().map((day) => (
-          <div key={day} className="py-0.5">
-            {day}
-          </div>
+      <div
+        className="grid flex-1 auto-rows-fr grid-cols-7 text-center text-[13px]"
+        dir={direction}
+      >
+        {weekdayLabels(mode, firstDay).map(({ short, long }) => (
+          <abbr
+            key={long}
+            title={long}
+            className="self-center text-[11.5px] text-muted-foreground no-underline"
+          >
+            {short}
+          </abbr>
         ))}
-      </div>
-
-      <div className="grid grid-cols-7 gap-y-0.5">
-        {keyedCells.map(({ day, key }) => {
-          if (!day) {
-            return <div key={key} className="mx-auto size-7" />;
-          }
-
-          const isToday = isSameDay(day, today);
-          const weekend = isWeekend(day);
-
+        {monthGrid(month, mode, firstDay).map((date, index) => {
+          if (!date) return <span key={`empty-${index}`} />;
+          const isToday = isSameDay(date, today);
           return (
-            <div
-              key={day.getTime()}
+            <span
+              key={date.toDateString()}
+              title={formatDate(date, 'gregorian', null)}
+              aria-current={isToday ? 'date' : undefined}
               className={cn(
-                'mx-auto flex size-7 items-center justify-center rounded-full text-[12px] tabular-nums',
-                isToday && 'bg-primary text-primary-foreground',
-                !isToday && weekend && 'text-down',
-                !isToday && !weekend && 'text-foreground/85',
-                mode === 'jalali' && 'font-fa',
+                'grid size-7 place-items-center place-self-center rounded-full numerals',
+                weekend.includes(date.getDay()) && 'text-muted-foreground',
+                isToday && 'bg-brand font-semibold text-on-brand',
               )}
             >
-              {dayNumber(day, mode)}
-            </div>
+              {formatDay(date, mode)}
+            </span>
           );
         })}
       </div>
