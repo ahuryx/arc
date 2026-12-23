@@ -196,7 +196,7 @@ function AboutPage() {
           <p className="text-[13px] font-medium">Version {version}</p>
           <p className="max-w-[46ch] text-[12.5px] text-muted-foreground">
             Desktop widgets for time, weather, prices, notes and tasks. Made by
-            the Ahuryx team. This is a beta, so expect rough edges.
+            the Ahuryx team.
           </p>
         </div>
       </div>

@@ -8,12 +8,9 @@ Cross-platform desktop app for **Windows**, **macOS**, and **Linux**, built with
 [TypeScript](https://www.typescriptlang.org/).
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
-[![Status: Beta](https://img.shields.io/badge/status-beta-yellow.svg)](CHANGELOG.md)
+[![Latest release](https://img.shields.io/github/v/release/ahuryx/arc)](https://github.com/ahuryx/arc/releases/latest)
 [![Contributor Covenant](https://img.shields.io/badge/Contributor%20Covenant-2.1-4baaaa.svg)](CODE_OF_CONDUCT.md)
 [![Build & Release](https://github.com/ahuryx/arc/actions/workflows/release.yml/badge.svg)](https://github.com/ahuryx/arc/actions/workflows/release.yml)
-
-> **Beta** — Arc is pre-v1. Features work, but bugs and breaking changes are
-> expected.
 
 ## Features
 
@@ -43,7 +40,14 @@ Cross-platform desktop app for **Windows**, **macOS**, and **Linux**, built with
 
 Prebuilt installers for Windows, macOS, and Linux are published on the
 [Releases page](https://github.com/ahuryx/arc/releases). Each release provides
-platform-native packages (`.exe`, `.dmg`, AppImage/`.deb`).
+platform-native packages (`.exe`, `.dmg`, AppImage/`.deb`/`.rpm`).
+
+The installers are not signed with a paid certificate yet, so the system warns
+you the first time:
+
+- **Windows**: choose _More info_, then _Run anyway_
+- **macOS**: open Arc once, then allow it in _System Settings → Privacy &
+  Security → Open Anyway_
 
 To build from source instead, follow the steps below.
 
